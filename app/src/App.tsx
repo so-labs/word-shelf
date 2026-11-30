@@ -1438,11 +1438,19 @@ function Modal({
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
 
+  // 閉じるのは、押したのも離したのもモーダルの外側のときだけにします。
+  // 中で押し始めて（入力欄の文字の選択など）外で離すと、クリックが
+  // 外側に届いて、意図せず閉じてしまうためです。
+  const pressedOnOverlay = useRef(false);
+
   return (
     <div
       className="modal-overlay"
+      onMouseDown={(event) => {
+        pressedOnOverlay.current = event.target === event.currentTarget;
+      }}
       onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (pressedOnOverlay.current && event.target === event.currentTarget) onClose();
       }}
     >
       <div className="modal" role="dialog" aria-label={title}>
