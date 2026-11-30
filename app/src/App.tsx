@@ -564,7 +564,15 @@ export default function App() {
   const [listTop, setListTop] = useState(0);
   const [, setMeasureVersion] = useState(0);
   const listRef = useRef<HTMLDivElement | null>(null);
-  const heightsRef = useRef(new Map<number, number>());
+  // 高さの実測は、並び順の位置ではなく登録そのものに紐付けます。削除や
+  // 編集で位置がずれても、残っている登録の実測がそのまま使えるように
+  // するためです。
+  const heightsRef = useRef(new Map<DictionaryEntry, number>());
+  // 実測の通知が来たときに、描画位置から登録を引くための最新の表示一覧です。
+  const mainViewRef = useRef(mainView);
+  useEffect(() => {
+    mainViewRef.current = mainView;
+  });
 
   // スクロール位置と画面の高さを追います。スクロールはフレーム単位に
   // 間引いて、再描画が増えすぎないようにします。
@@ -599,15 +607,18 @@ export default function App() {
 
   // 検索・絞り込みが変わったら、先頭から見直します。
   useEffect(() => {
-    heightsRef.current.clear();
-    setMeasureVersion((version) => version + 1);
     window.scrollTo({ top: 0 });
   }, [query, primaryFilter, secondaryFilter]);
 
-  // データが変わったら高さを測り直します（スクロール位置は保ちます）。
+  // データが変わっても、残っている登録の実測は活かします。消えた登録の
+  // 実測だけを捨てます（全部捨てると推定値との累積誤差で、見ていた場所が
+  // 大きくずれてしまうためです）。
   useEffect(() => {
-    heightsRef.current.clear();
-    setMeasureVersion((version) => version + 1);
+    if (!entries) return;
+    const current = new Set(entries);
+    for (const entry of heightsRef.current.keys()) {
+      if (!current.has(entry)) heightsRef.current.delete(entry);
+    }
   }, [entries]);
 
   // 描画したカードの高さを実測し、変わったものがあれば位置を計算し直します。
@@ -620,8 +631,10 @@ export default function App() {
         const target = hit.target as HTMLElement;
         const index = Number(target.dataset.cardIndex);
         if (!Number.isFinite(index)) continue;
-        if (heightsRef.current.get(index) !== target.offsetHeight) {
-          heightsRef.current.set(index, target.offsetHeight);
+        const entry = mainViewRef.current[index]?.entry;
+        if (!entry) continue;
+        if (heightsRef.current.get(entry) !== target.offsetHeight) {
+          heightsRef.current.set(entry, target.offsetHeight);
           changed = true;
         }
       }
@@ -634,7 +647,7 @@ export default function App() {
   });
 
   const cardOffsets = buildOffsets(
-    mainView.map((_, index) => heightsRef.current.get(index) ?? ESTIMATED_CARD_HEIGHT),
+    mainView.map(({ entry }) => heightsRef.current.get(entry) ?? ESTIMATED_CARD_HEIGHT),
   );
   const totalListHeight = cardOffsets[cardOffsets.length - 1];
   const visibleRange = findVisibleRange(
