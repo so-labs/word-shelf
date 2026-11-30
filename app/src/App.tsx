@@ -7,15 +7,20 @@ import { PARTS_OF_SPEECH, toMsImeConversion } from "./core/pos";
 import type { DictionaryEntry } from "./core/types";
 import {
   MASTER_FILE_NAME,
-  DriveConflictError,
-  clearDriveBaseline,
-  driveAccountHint,
-  driveConnect,
-  driveDisconnect,
-  driveIsConfigured,
-  driveIsConnected,
-  driveOpenMaster,
-  driveSaveFiles,
+  CloudConflictError,
+  activeCloudProvider,
+  clearActiveProviderBaseline,
+  cloudAccountHint,
+  cloudConnect,
+  cloudDisconnect,
+  cloudIsConnected,
+  cloudOpenMaster,
+  cloudProviderById,
+  cloudSaveFiles,
+  configuredProviders,
+  getActiveCloudProviderId,
+  handleCloudAuthRedirect,
+  type CloudProviderId,
 } from "./drive";
 import {
   DEFAULT_EXPORT_TARGETS,
@@ -275,8 +280,11 @@ export default function App() {
   const [deletedOpen, setDeletedOpen] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [driveConnected, setDriveConnected] = useState(false);
-  const [driveSettingsError, setDriveSettingsError] = useState<string | null>(null);
+  const [cloudProviderId, setCloudProviderId] = useState<CloudProviderId | null>(() =>
+    getActiveCloudProviderId(),
+  );
+  const [cloudConnected, setCloudConnected] = useState(false);
+  const [cloudSettingsError, setCloudSettingsError] = useState<string | null>(null);
   const [usageOpen, setUsageOpen] = useState(false);
   const [closeConfirm, setCloseConfirm] = useState(false);
   const [appVersion, setAppVersion] = useState<string | null>(null);
@@ -321,6 +329,19 @@ export default function App() {
   useEffect(() => {
     void loadWorkCopy().then((copy) => {
       if (copy) setRestoreCopy(copy);
+    });
+  }, []);
+
+  // Dropbox の認証ページから戻ってきた場合は、認可コードをトークンと
+  // 交換します（drive.ts 側で処理し、結果だけを受け取ります）。
+  useEffect(() => {
+    void handleCloudAuthRedirect().then((result) => {
+      if (!result) return;
+      if (result.status === "error") {
+        setLoadError(result.message);
+      } else {
+        setCloudProviderId(getActiveCloudProviderId());
+      }
     });
   }, []);
 
@@ -386,11 +407,11 @@ export default function App() {
   const startSession = (
     next: DictionaryEntry[],
     name: string | null,
-    fromDrive = false,
+    fromCloud = false,
     baseline?: DictionaryEntry[],
   ) => {
-    // Drive以外から開いたセッションでは、競合確認の控えを引き継ぎません。
-    if (!fromDrive) clearDriveBaseline();
+    // クラウド以外から開いたセッションでは、競合確認の控えを引き継ぎません。
+    if (!fromCloud) clearActiveProviderBaseline();
     setEntries(next);
     setFileName(name);
     setDirty(false);
@@ -432,47 +453,54 @@ export default function App() {
     }
   };
 
-  // Google Drive上の正本を開きます。読み込み中表示やエラー表示は、
-  // ファイルから開く場合と共通のものを使います。
-  const handleDriveOpen = async () => {
+  // クラウド上の正本を開きます。指定したプロバイダを有効にしてから
+  // 開きます（未接続の場合は接続もあわせて行い、Dropbox は認証ページへ
+  // 遷移します）。読み込み中表示やエラー表示は、ファイルから開く場合と
+  // 共通のものを使います。
+  const handleCloudOpen = async (providerId: CloudProviderId) => {
     setLoadingName(MASTER_FILE_NAME);
     await new Promise((resolve) => setTimeout(resolve, 80));
     try {
-      const text = await driveOpenMaster();
+      await cloudConnect(providerId);
+      setCloudProviderId(providerId);
+      const text = await cloudOpenMaster();
       const parsed = parseMasterTsv(text);
       startSession(parsed, MASTER_FILE_NAME, true);
     } catch (error) {
       setLoadError(
-        `Google Driveから読み込めませんでした。${error instanceof Error ? error.message : ""}`,
+        `${cloudProviderById(providerId).label}から読み込めませんでした。${error instanceof Error ? error.message : ""}`,
       );
     } finally {
       setLoadingName(null);
     }
   };
 
-  // 設定を開くたびに、Driveの接続状態（保存済みトークンの有効期限）を
-  // 確認し直します。
+  // 設定を開くたびに、クラウドの接続状態（有効なプロバイダと、保存済み
+  // トークンの有効期限）を確認し直します。
   useEffect(() => {
     if (settingsOpen) {
-      setDriveConnected(driveIsConnected());
-      setDriveSettingsError(null);
+      setCloudProviderId(getActiveCloudProviderId());
+      setCloudConnected(cloudIsConnected());
+      setCloudSettingsError(null);
     }
   }, [settingsOpen]);
 
-  const handleDriveConnect = async () => {
-    setDriveSettingsError(null);
+  const handleCloudConnect = async (providerId: CloudProviderId) => {
+    setCloudSettingsError(null);
     try {
-      await driveConnect();
-      setDriveConnected(true);
+      await cloudConnect(providerId);
+      setCloudProviderId(providerId);
+      setCloudConnected(true);
     } catch (error) {
-      setDriveSettingsError(error instanceof Error ? error.message : "接続に失敗しました。");
+      setCloudSettingsError(error instanceof Error ? error.message : "接続に失敗しました。");
     }
   };
 
-  const handleDriveDisconnect = () => {
-    driveDisconnect();
-    setDriveConnected(false);
-    setDriveSettingsError(null);
+  const handleCloudDisconnect = () => {
+    cloudDisconnect();
+    setCloudProviderId(null);
+    setCloudConnected(false);
+    setCloudSettingsError(null);
   };
 
   // 共有メニュー（Web Share Target）から開かれた場合は、Service Workerが
@@ -667,6 +695,9 @@ export default function App() {
   );
   const visibleItems = mainView.slice(visibleRange.start, visibleRange.end);
 
+  // 設定や開始画面で使う、有効なクラウドのプロバイダです。
+  const activeProvider = cloudProviderId ? cloudProviderById(cloudProviderId) : null;
+
   const saveForm = (entry: DictionaryEntry) => {
     if (!form) return;
     if (form.kind === "edit") {
@@ -816,8 +847,8 @@ export default function App() {
             <h1>Word Shelf</h1>
             <p>IMEのユーザー辞書を、正本ファイル（DictionaryMaster.tsv）で管理するツールです。</p>
             <p className="start-save-line">
-              {driveIsConfigured()
-                ? "編集が終わったら、「出力」から正本ファイルをダウンロードするか、Google Driveに保存してください。正式な保存はそれだけです。"
+              {configuredProviders().length > 0
+                ? "編集が終わったら、「出力」から正本ファイルをダウンロードするか、クラウドに保存してください。正式な保存はそれだけです。"
                 : "編集が終わったら、「出力」から正本ファイルをダウンロードしてください。正式な保存はそれだけです。"}
             </p>
             <details className="start-details">
@@ -828,10 +859,20 @@ export default function App() {
               <button className="btn btn-brand" onClick={() => fileInputRef.current?.click()}>
                 ファイルを開く
               </button>
-              {driveIsConfigured() && (
-                <button className="btn" onClick={() => void handleDriveOpen()}>
-                  Google Driveから開く
+              {activeProvider ? (
+                <button className="btn" onClick={() => void handleCloudOpen(activeProvider.id)}>
+                  {activeProvider.label}から開く
                 </button>
+              ) : (
+                configuredProviders().map((provider) => (
+                  <button
+                    key={provider.id}
+                    className="btn"
+                    onClick={() => void handleCloudOpen(provider.id)}
+                  >
+                    {provider.label}から開く
+                  </button>
+                ))
               )}
               <button className="btn" onClick={() => startSession([], null)}>
                 新規作成（空の辞書から）
@@ -1158,29 +1199,54 @@ export default function App() {
             </div>
           </div>
           <div className="settings-section">
-            <div className="settings-label">Google Drive</div>
-            {driveIsConfigured() ? (
+            <div className="settings-label">クラウド同期</div>
+            {configuredProviders().length === 0 ? (
+              <p className="settings-desc">
+                クラウド連携の設定（クライアントID／Appキー）がされていないため、利用できません。
+              </p>
+            ) : activeProvider ? (
               <>
                 <p className="settings-desc">
-                  {driveConnected
-                    ? `接続中${driveAccountHint() ? `（${driveAccountHint()}）` : ""}。開始画面からDrive上の正本を開けます。`
-                    : "未接続。接続すると、開始画面からDrive上の正本を開いたり、出力時にDriveへ保存したりできます。"}
+                  {activeProvider.label}:{" "}
+                  {cloudConnected
+                    ? `接続中${cloudAccountHint() ? `（${cloudAccountHint()}）` : ""}。開始画面からクラウド上の正本を開けます。`
+                    : "未接続。接続すると、開始画面からクラウド上の正本を開いたり、出力時にクラウドへ保存したりできます。"}
                 </p>
-                {driveSettingsError && <div className="error-banner">{driveSettingsError}</div>}
-                {driveConnected ? (
-                  <button className="btn" onClick={handleDriveDisconnect}>
+                {cloudSettingsError && <div className="error-banner">{cloudSettingsError}</div>}
+                {cloudConnected ? (
+                  <button className="btn" onClick={handleCloudDisconnect}>
                     接続を解除
                   </button>
                 ) : (
-                  <button className="btn" onClick={() => void handleDriveConnect()}>
-                    Google Driveに接続
+                  <button
+                    className="btn"
+                    onClick={() => void handleCloudConnect(activeProvider.id)}
+                  >
+                    {activeProvider.label}に接続
                   </button>
                 )}
+                <p className="settings-desc">
+                  同期先を切り替えるときは、先に接続を解除してください。解除はこのアプリ側だけのもので、クラウド上のファイルや連携そのものは消えません。
+                </p>
               </>
             ) : (
-              <p className="settings-desc">
-                クライアントIDが設定されていないため、利用できません。
-              </p>
+              <>
+                <p className="settings-desc">
+                  接続すると、開始画面からクラウド上の正本を開いたり、出力時にクラウドへ保存したりできます。同期先は1つだけ選べます。
+                </p>
+                {cloudSettingsError && <div className="error-banner">{cloudSettingsError}</div>}
+                <div className="modal-actions">
+                  {configuredProviders().map((provider) => (
+                    <button
+                      key={provider.id}
+                      className="btn"
+                      onClick={() => void handleCloudConnect(provider.id)}
+                    >
+                      {provider.label}に接続
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
           <div className="settings-section">
@@ -1361,15 +1427,15 @@ function ThemeToggle() {
 // 使い方の本文です。開始画面の詳しい説明と、設定メニューから開く
 // 「使い方」モーダルで同じ内容を使います。
 function UsageContent() {
-  const driveReady = driveIsConfigured();
+  const cloudReady = configuredProviders().length > 0;
   return (
     <div className="usage-body">
       <h3>基本の流れ</h3>
       <p>
         ファイルを開いて編集し、出力で正本とIME用辞書ファイルを書き出します。次回は、ダウンロードした正本ファイルをもう一度開いて続きを編集します。
         スマートフォンでは、ファイルアプリやGoogle Driveアプリの共有メニューで辞書ファイルを選び、このアプリで開くこともできます。
-        {driveReady &&
-          "Google Driveに接続すると、開始画面からDrive上の正本を開いたり、出力のときにDriveへ保存したりもできます。"}
+        {cloudReady &&
+          "クラウド（Google DriveやDropbox）に接続すると、開始画面からクラウド上の正本を開いたり、出力のときにクラウドへ保存したりもできます。"}
       </p>
       <h3>分類の付け方（任意）</h3>
       <p>
@@ -1378,8 +1444,8 @@ function UsageContent() {
       </p>
       <h3>⚠ 重要: 保存について</h3>
       <p>
-        {driveReady
-          ? "正式な保存は、正本ファイルのダウンロード、またはGoogle Driveへの保存だけです。編集中の内容はこの端末に自動で一時退避され、リロードや開き直しをしても、次に開いたときに復元するか聞かれます。ただし一時退避はブラウザの都合で消えることもある保険なので、編集が終わったら必ず正本をダウンロードするか、Driveに保存してください。"
+        {cloudReady
+          ? "正式な保存は、正本ファイルのダウンロード、またはクラウドへの保存だけです。編集中の内容はこの端末に自動で一時退避され、リロードや開き直しをしても、次に開いたときに復元するか聞かれます。ただし一時退避はブラウザの都合で消えることもある保険なので、編集が終わったら必ず正本をダウンロードするか、クラウドに保存してください。"
           : "正式な保存は、正本ファイルのダウンロードだけです。編集中の内容はこの端末に自動で一時退避され、リロードや開き直しをしても、次に開いたときに復元するか聞かれます。ただし一時退避はブラウザの都合で消えることもある保険なので、編集が終わったら必ず正本をダウンロードしてください。"}
       </p>
     </div>
@@ -1909,10 +1975,13 @@ function ExportModal({
       // 保存できなくても、今回の出力は続けられます
     }
   };
-  const [driveBusy, setDriveBusy] = useState(false);
-  const [driveSaved, setDriveSaved] = useState(false);
-  const [driveError, setDriveError] = useState<string | null>(null);
-  const [driveConflictAt, setDriveConflictAt] = useState<string | null>(null);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudSaved, setCloudSaved] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [cloudConflictAt, setCloudConflictAt] = useState<string | null>(null);
+  // 保存先は、有効なクラウドのプロバイダです（なければ保存ボタン自体を
+  // 出しません）。
+  const activeProvider = activeCloudProvider();
 
   const masterText = useMemo(() => serializeMasterTsv(entries), [entries]);
   const googleText = useMemo(() => serializeGoogleIme(entries), [entries]);
@@ -1931,14 +2000,14 @@ function ExportModal({
     }
   };
 
-  // Driveへの保存もダウンロードと同じ正式な保存です。正本は常時含み、
-  // IME用ファイルはチェックしたものだけを同じフォルダへ保存します。
-  // Drive側の正本が開いた後に変わっていた場合は、まず競合を知らせて
+  // クラウドへの保存もダウンロードと同じ正式な保存です。正本は常時含み、
+  // IME用ファイルはチェックしたものだけを同じ場所へ保存します。
+  // クラウド側の正本が開いた後に変わっていた場合は、まず競合を知らせて
   // 上書きの確認を取ります。
-  const saveToDrive = async (force: boolean) => {
-    setDriveBusy(true);
-    setDriveSaved(false);
-    setDriveError(null);
+  const saveToCloud = async (force: boolean) => {
+    setCloudBusy(true);
+    setCloudSaved(false);
+    setCloudError(null);
     try {
       const files = [
         {
@@ -1958,20 +2027,20 @@ function ExportModal({
           body: new Blob([msResult.bytes as BlobPart], { type: "application/octet-stream" }),
         });
       }
-      await driveSaveFiles(files, { force });
-      setDriveConflictAt(null);
-      setDriveSaved(true);
+      await cloudSaveFiles(files, { force });
+      setCloudConflictAt(null);
+      setCloudSaved(true);
       onMasterExported();
     } catch (error) {
-      if (error instanceof DriveConflictError) {
-        setDriveConflictAt(error.remoteModifiedTime);
+      if (error instanceof CloudConflictError) {
+        setCloudConflictAt(error.remoteModifiedTime);
       } else {
-        setDriveError(
-          `Google Driveに保存できませんでした。${error instanceof Error ? error.message : ""}`,
+        setCloudError(
+          `${activeProvider?.label ?? "クラウド"}に保存できませんでした。${error instanceof Error ? error.message : ""}`,
         );
       }
     } finally {
-      setDriveBusy(false);
+      setCloudBusy(false);
     }
   };
 
@@ -2028,39 +2097,41 @@ function ExportModal({
         </details>
       </div>
 
-      {driveConflictAt && (
+      {cloudConflictAt && (
         <div className="error-banner">
-          Google Drive上の正本が、開いた後に変更されています（更新:{" "}
-          {new Date(driveConflictAt).toLocaleString("ja-JP")}
+          {activeProvider?.label ?? "クラウド"}上の正本が、開いた後に変更されています（更新:{" "}
+          {new Date(cloudConflictAt).toLocaleString("ja-JP")}
           ）。この内容で上書きしてよいですか？
           <div className="modal-actions">
-            <button className="btn" onClick={() => setDriveConflictAt(null)}>
+            <button className="btn" onClick={() => setCloudConflictAt(null)}>
               キャンセル
             </button>
             <button
               className="btn btn-danger"
-              disabled={driveBusy}
-              onClick={() => void saveToDrive(true)}
+              disabled={cloudBusy}
+              onClick={() => void saveToCloud(true)}
             >
               上書きして保存
             </button>
           </div>
         </div>
       )}
-      {driveError && <div className="error-banner">{driveError}</div>}
-      {driveSaved && <p className="settings-desc">Google Driveに保存しました。</p>}
+      {cloudError && <div className="error-banner">{cloudError}</div>}
+      {cloudSaved && (
+        <p className="settings-desc">{activeProvider?.label ?? "クラウド"}に保存しました。</p>
+      )}
 
       <div className="modal-actions export-actions">
         <button className="btn" onClick={onClose}>
           閉じる
         </button>
-        {driveIsConfigured() && (
+        {activeProvider && (
           <button
             className="btn btn-brand"
-            disabled={driveBusy}
-            onClick={() => void saveToDrive(false)}
+            disabled={cloudBusy}
+            onClick={() => void saveToCloud(false)}
           >
-            {driveBusy ? "保存しています…" : "Driveに保存"}
+            {cloudBusy ? "保存しています…" : `${activeProvider.label}に保存`}
           </button>
         )}
         <button className="btn btn-gold" onClick={downloadAll}>

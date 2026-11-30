@@ -5,7 +5,7 @@ import {
   detectDriveConflict,
   isDriveBaseline,
   nameEquals,
-} from "../src/drive";
+} from "../src/drive-google";
 
 describe("Driveの競合確認の控え", () => {
   it("正しい形を受け付け、壊れた値を弾く", () => {
