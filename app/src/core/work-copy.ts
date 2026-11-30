@@ -10,11 +10,24 @@ export interface WorkCopy {
   // 退避した時点で未保存だった登録の内容キーです。復元したときに、
   // 未保存の別枠を再現するために使います（古い退避には含まれません）。
   unsavedKeys?: string[];
+  // 退避した時点で削除予定だった登録です。復元したときに、削除予定の
+  // 枠を再現するために使います（古い退避には含まれません）。
+  deletedEntries?: DictionaryEntry[];
 }
 
 const DB_NAME = "word-shelf";
 const STORE_NAME = "session";
 const KEY = "work-copy";
+
+// 登録らしい形をしているかを確認します。
+function isEntryLike(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as DictionaryEntry).reading === "string" &&
+    typeof (value as DictionaryEntry).word === "string"
+  );
+}
 
 // 保存された値が作業コピーの形をしているかを確認します。
 export function isWorkCopy(value: unknown): value is WorkCopy {
@@ -22,18 +35,14 @@ export function isWorkCopy(value: unknown): value is WorkCopy {
   const copy = value as Partial<WorkCopy>;
   return (
     Array.isArray(copy.entries) &&
-    copy.entries.every(
-      (e) =>
-        typeof e === "object" &&
-        e !== null &&
-        typeof (e as DictionaryEntry).reading === "string" &&
-        typeof (e as DictionaryEntry).word === "string",
-    ) &&
+    copy.entries.every(isEntryLike) &&
     (typeof copy.fileName === "string" || copy.fileName === null) &&
     typeof copy.savedAt === "string" &&
     (copy.unsavedKeys === undefined ||
       (Array.isArray(copy.unsavedKeys) &&
-        copy.unsavedKeys.every((k) => typeof k === "string")))
+        copy.unsavedKeys.every((k) => typeof k === "string"))) &&
+    (copy.deletedEntries === undefined ||
+      (Array.isArray(copy.deletedEntries) && copy.deletedEntries.every(isEntryLike)))
   );
 }
 

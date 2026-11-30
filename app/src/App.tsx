@@ -266,6 +266,13 @@ export default function App() {
 
   const [form, setForm] = useState<FormState | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
+  // 削除予定の登録です。削除しても、出力（正式な保存）まではここに残り、
+  // 一覧に戻すことができます。
+  const [deletedEntries, setDeletedEntries] = useState<DictionaryEntry[]>([]);
+  // 変更リスト（未保存の変更と削除予定）の開閉です。どちらも最初は開いて
+  // おき、切り替えた状態をそのまま保ちます。
+  const [unsavedOpen, setUnsavedOpen] = useState(true);
+  const [deletedOpen, setDeletedOpen] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [driveConnected, setDriveConnected] = useState(false);
@@ -328,13 +335,14 @@ export default function App() {
           fileName,
           savedAt: new Date().toISOString(),
           unsavedKeys: unsavedContentKeys(entries, savedEntries),
+          deletedEntries,
         });
       } else {
         void clearWorkCopy();
       }
     }, 300);
     return () => clearTimeout(timer);
-  }, [entries, fileName, dirty, savedEntries]);
+  }, [entries, fileName, dirty, savedEntries, deletedEntries]);
 
   // 品詞注記のツールチップは、外側を触る（クリック・タップ）と閉じます。
   useTooltipClose(noteIndex !== null, () => setNoteIndex(null));
@@ -361,6 +369,7 @@ export default function App() {
     setEntries(null);
     setFileName(null);
     setDirty(false);
+    setDeletedEntries([]);
     setSavedEntries([]);
     setForm(null);
     setDeleteIndex(null);
@@ -385,6 +394,7 @@ export default function App() {
     setEntries(next);
     setFileName(name);
     setDirty(false);
+    setDeletedEntries([]);
     // 作業コピーの復元では、保存時点の一覧が別に再構成されて渡されます。
     setSavedEntries(baseline ?? next);
     setQuery("");
@@ -667,10 +677,30 @@ export default function App() {
     setDirty(true);
   };
 
+  // 削除は即座には確定せず、削除予定へ移します。出力（正式な保存）で
+  // 初めて本当に消えます。
   const deleteEntry = (index: number) => {
-    setEntries((prev) => (prev ? prev.filter((_, i) => i !== index) : prev));
-    setDirty(true);
+    const target = entries?.[index];
+    if (target) {
+      setDeletedEntries((prev) => [...prev, target]);
+      setEntries((prev) => (prev ? prev.filter((_, i) => i !== index) : prev));
+      setDirty(true);
+    }
     setDeleteIndex(null);
+  };
+
+  // 削除予定から一覧へ戻します。
+  const restoreDeleted = (target: DictionaryEntry) => {
+    setDeletedEntries((prev) => prev.filter((entry) => entry !== target));
+    setEntries((prev) => (prev ? [...prev, target] : [target]));
+    setDirty(true);
+  };
+
+  const restoreAllDeleted = () => {
+    if (deletedEntries.length === 0) return;
+    setEntries((prev) => (prev ? [...prev, ...deletedEntries] : [...deletedEntries]));
+    setDeletedEntries([]);
+    setDirty(true);
   };
 
   // 一覧のカード1件分の表示です。通常の一覧と未保存の別枠で共用します。
@@ -884,11 +914,61 @@ export default function App() {
 
           {!isFiltering && unsavedItems.length > 0 && (
             <section className="unsaved-section">
-              <div className="unsaved-heading">未保存の変更（{unsavedItems.length}件）</div>
-              <p className="unsaved-text">
-                次の登録は、まだ保存されていません。「出力」から保存してください。
-              </p>
-              <div className="card-list">{unsavedItems.map(renderCard)}</div>
+              <button
+                type="button"
+                className="accordion-heading"
+                aria-expanded={unsavedOpen}
+                onClick={() => setUnsavedOpen((open) => !open)}
+              >
+                <span>未保存の変更（{unsavedItems.length}件）</span>
+                <span className="accordion-chevron">{unsavedOpen ? "▾" : "▸"}</span>
+              </button>
+              {unsavedOpen && (
+                <>
+                  <p className="unsaved-text">
+                    次の登録は、まだ保存されていません。「出力」から保存してください。
+                  </p>
+                  <div className="card-list">{unsavedItems.map(renderCard)}</div>
+                </>
+              )}
+            </section>
+          )}
+
+          {deletedEntries.length > 0 && (
+            <section className="deleted-section">
+              <button
+                type="button"
+                className="accordion-heading"
+                aria-expanded={deletedOpen}
+                onClick={() => setDeletedOpen((open) => !open)}
+              >
+                <span>削除予定（{deletedEntries.length}件）</span>
+                <span className="accordion-chevron">{deletedOpen ? "▾" : "▸"}</span>
+              </button>
+              {deletedOpen && (
+                <>
+                  <div className="deleted-list">
+                    {deletedEntries.map((entry, i) => (
+                      <div className="deleted-row" key={i}>
+                        <span className="deleted-word">{entry.word}</span>
+                        <span className="deleted-reading">{entry.reading}</span>
+                        <button
+                          type="button"
+                          className="link-btn deleted-restore"
+                          onClick={() => restoreDeleted(entry)}
+                        >
+                          戻す
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="deleted-actions">
+                    <button type="button" className="link-btn" onClick={restoreAllDeleted}>
+                      すべて戻す
+                    </button>
+                  </div>
+                </>
+              )}
             </section>
           )}
 
@@ -1027,7 +1107,7 @@ export default function App() {
         <Modal title="削除の確認" onClose={() => setDeleteIndex(null)}>
           <p>
             「{entries[deleteIndex]?.word}
-            」を削除しますか。出力するまではファイルに影響しませんが、この画面での削除は取り消せません。
+            」を削除しますか。削除予定に入り、出力するまでは戻せます。
           </p>
           <div className="modal-actions">
             <button className="btn" onClick={() => setDeleteIndex(null)}>
@@ -1137,6 +1217,8 @@ export default function App() {
           onClose={() => setExportOpen(false)}
           onMasterExported={() => {
             setDirty(false);
+            // 正式に保存できたので、削除予定はここで確定します。
+            setDeletedEntries([]);
             if (entries) setSavedEntries(entries);
           }}
         />
@@ -1197,6 +1279,7 @@ export default function App() {
                       ? savedBaselineFromKeys(copy.entries, copy.unsavedKeys)
                       : undefined,
                   );
+                  setDeletedEntries(copy.deletedEntries ?? []);
                   setDirty(true);
                   setLoadingName(null);
                 }, 80);

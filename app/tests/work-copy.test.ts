@@ -32,6 +32,29 @@ describe("作業コピーの形チェック", () => {
     );
   });
 
+  it("削除予定の控えがあっても受け付け、型が違えば退避として扱わない", () => {
+    const entry = {
+      primary: "A",
+      secondary: "B",
+      reading: "よみ",
+      word: "単語",
+      pos: "名詞",
+      comment: "",
+    };
+    assert.equal(
+      isWorkCopy({ entries: [], fileName: null, savedAt: "x", deletedEntries: [entry] }),
+      true,
+    );
+    assert.equal(
+      isWorkCopy({ entries: [], fileName: null, savedAt: "x", deletedEntries: [{ reading: 1 }] }),
+      false,
+    );
+    assert.equal(
+      isWorkCopy({ entries: [], fileName: null, savedAt: "x", deletedEntries: "k" }),
+      false,
+    );
+  });
+
   it("壊れた値は退避として扱わない", () => {
     assert.equal(isWorkCopy(null), false);
     assert.equal(isWorkCopy({}), false);
