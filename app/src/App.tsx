@@ -1226,13 +1226,13 @@ export default function App() {
                   </button>
                 )}
                 <p className="settings-desc">
-                  同期先を切り替えるときは、先に接続を解除してください。解除はこのアプリ側だけのもので、クラウド上のファイルや連携そのものは消えません。
+                  同期先を切り替えるときは、先に接続を解除してください。解除してもクラウド上のファイルや連携そのものは消えません。
                 </p>
               </>
             ) : (
               <>
                 <p className="settings-desc">
-                  接続すると、開始画面からクラウド上の正本を開いたり、出力時にクラウドへ保存したりできます。同期先は1つだけ選べます。
+                  接続すると、開始画面からクラウド上の正本を開いたり、出力時にクラウドへ保存できます。
                 </p>
                 {cloudSettingsError && <div className="error-banner">{cloudSettingsError}</div>}
                 <div className="modal-actions">
@@ -1294,7 +1294,7 @@ export default function App() {
         <div className="loading-overlay" role="status" aria-live="polite">
           <div className="spinner" />
           <div className="loading-text">{loadingName}を読み込んでいます…</div>
-          <div className="loading-sub">件数が多いファイルでは、数秒かかることがあります</div>
+          <div className="loading-sub">件数が多いファイルでは、数秒程度かかることがあります</div>
         </div>
       )}
 
@@ -1433,9 +1433,9 @@ function UsageContent() {
       <h3>基本の流れ</h3>
       <p>
         ファイルを開いて編集し、出力で正本とIME用辞書ファイルを書き出します。次回は、ダウンロードした正本ファイルをもう一度開いて続きを編集します。
-        スマートフォンでは、ファイルアプリやGoogle Driveアプリの共有メニューで辞書ファイルを選び、このアプリで開くこともできます。
+        スマートフォンでは、ファイルマネージャー等の共有メニューから辞書ファイルを選び、このアプリで開くこともできます。
         {cloudReady &&
-          "クラウド（Google DriveやDropbox）に接続すると、開始画面からクラウド上の正本を開いたり、出力のときにクラウドへ保存したりもできます。"}
+          "クラウド（Google DriveやDropbox）に接続すると、開始画面からクラウド上の正本を開いたり、出力のときにクラウドへ保存できます。"}
       </p>
       <h3>分類の付け方（任意）</h3>
       <p>
