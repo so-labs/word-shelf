@@ -209,6 +209,16 @@ textarea {
   background: var(--surface-muted);
 }
 
+/* クラウドボタンに併記するプロバイダのロゴです。公式素材の形は変えず、
+   サイズと位置だけを揃えます。 */
+.provider-logo {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  vertical-align: -4px;
+  margin-right: 6px;
+}
+
 .btn-brand {
   background: var(--brand);
   border-color: var(--brand);

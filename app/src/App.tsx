@@ -861,6 +861,7 @@ export default function App() {
               </button>
               {activeProvider ? (
                 <button className="btn" onClick={() => void handleCloudOpen(activeProvider.id)}>
+                  <ProviderLogo providerId={activeProvider.id} />
                   {activeProvider.label}から開く
                 </button>
               ) : (
@@ -870,6 +871,7 @@ export default function App() {
                     className="btn"
                     onClick={() => void handleCloudOpen(provider.id)}
                   >
+                    <ProviderLogo providerId={provider.id} />
                     {provider.label}から開く
                   </button>
                 ))
@@ -1222,6 +1224,7 @@ export default function App() {
                     className="btn"
                     onClick={() => void handleCloudConnect(activeProvider.id)}
                   >
+                    <ProviderLogo providerId={activeProvider.id} />
                     {activeProvider.label}に接続
                   </button>
                 )}
@@ -1242,6 +1245,7 @@ export default function App() {
                       className="btn"
                       onClick={() => void handleCloudConnect(provider.id)}
                     >
+                      <ProviderLogo providerId={provider.id} />
                       {provider.label}に接続
                     </button>
                   ))}
@@ -1422,6 +1426,14 @@ function ThemeToggle() {
       ))}
     </div>
   );
+}
+
+// クラウドプロバイダのロゴです。公式素材は改変できないため、そのままの
+// 形で表示し、CSS でサイズだけを指定します。素材は app/public/logos/ に
+// 置き、base が "./" のため相対パスで参照します。
+function ProviderLogo({ providerId }: { providerId: CloudProviderId }) {
+  const src = providerId === "google-drive" ? "./logos/google-drive.png" : "./logos/dropbox.svg";
+  return <img className="provider-logo" src={src} alt="" aria-hidden="true" />;
 }
 
 // 使い方の本文です。開始画面の詳しい説明と、設定メニューから開く
@@ -2131,6 +2143,7 @@ function ExportModal({
             disabled={cloudBusy}
             onClick={() => void saveToCloud(false)}
           >
+            <ProviderLogo providerId={activeProvider.id} />
             {cloudBusy ? "保存しています…" : `${activeProvider.label}に保存`}
           </button>
         )}
