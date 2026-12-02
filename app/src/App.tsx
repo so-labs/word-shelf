@@ -7,6 +7,7 @@ import { PARTS_OF_SPEECH, toMsImeConversion } from "./core/pos";
 import type { DictionaryEntry } from "./core/types";
 import {
   MASTER_FILE_NAME,
+  CloudAuthCancelledError,
   CloudConflictError,
   activeCloudProvider,
   clearActiveProviderBaseline,
@@ -339,6 +340,12 @@ export default function App() {
       if (!result) return;
       if (result.status === "error") {
         setLoadError(result.message);
+      } else if (result.status === "cancelled") {
+        // 認可をやめて戻ってきた場合は、失敗ではないのでエラーは
+        // 出さず、プロバイダの選択も取り消して選べる状態に戻します。
+        cloudDisconnect();
+        setCloudProviderId(null);
+        setCloudConnected(false);
       } else {
         setCloudProviderId(getActiveCloudProviderId());
       }
@@ -467,6 +474,12 @@ export default function App() {
       const parsed = parseMasterTsv(text);
       startSession(parsed, MASTER_FILE_NAME, true);
     } catch (error) {
+      // 認証を途中でやめた場合は失敗ではないので、エラーは出さず、
+      // 選択の状態だけ実態に合わせて戻します。
+      if (error instanceof CloudAuthCancelledError) {
+        setCloudProviderId(getActiveCloudProviderId());
+        return;
+      }
       setLoadError(
         `${cloudProviderById(providerId).label}から読み込めませんでした。${error instanceof Error ? error.message : ""}`,
       );
@@ -492,6 +505,11 @@ export default function App() {
       setCloudProviderId(providerId);
       setCloudConnected(true);
     } catch (error) {
+      // 認証を途中でやめた場合は失敗ではないので、エラーは出さず、
+      // 選択の状態だけ実態に合わせて戻します。
+      setCloudProviderId(getActiveCloudProviderId());
+      setCloudConnected(cloudIsConnected());
+      if (error instanceof CloudAuthCancelledError) return;
       setCloudSettingsError(error instanceof Error ? error.message : "接続に失敗しました。");
     }
   };
@@ -1220,13 +1238,18 @@ export default function App() {
                     接続を解除
                   </button>
                 ) : (
-                  <button
-                    className="btn"
-                    onClick={() => void handleCloudConnect(activeProvider.id)}
-                  >
-                    <ProviderLogo providerId={activeProvider.id} />
-                    {activeProvider.label}に接続
-                  </button>
+                  <div className="modal-actions">
+                    <button className="btn" onClick={handleCloudDisconnect}>
+                      選択を解除
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => void handleCloudConnect(activeProvider.id)}
+                    >
+                      <ProviderLogo providerId={activeProvider.id} />
+                      {activeProvider.label}に接続
+                    </button>
+                  </div>
                 )}
                 <p className="settings-desc">
                   同期先を切り替えるときは、先に接続を解除してください。解除してもクラウド上のファイルや連携そのものは消えません。

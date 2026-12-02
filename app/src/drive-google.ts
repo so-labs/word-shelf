@@ -14,6 +14,7 @@
 // アクセストークンは有効期限（最大1時間）の間だけブラウザ内に保存し、
 // 開き直しても再認証を省けるようにします。
 import {
+  CloudAuthCancelledError,
   CloudConflictError,
   MASTER_FILE_NAME,
   type CloudProvider,
@@ -219,7 +220,9 @@ async function requestAccessToken(): Promise<string> {
             ),
           );
         } else if (error?.type === "popup_closed") {
-          pending.reject(new Error("Googleアカウントの認証がキャンセルされました。"));
+          pending.reject(
+            new CloudAuthCancelledError("Googleアカウントの認証がキャンセルされました。"),
+          );
         } else {
           pending.reject(new Error("Googleアカウントの認証に失敗しました。"));
         }

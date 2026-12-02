@@ -274,11 +274,15 @@ async function connect(): Promise<void> {
 
 /**
  * 認証ページから戻ってきた場合に、認可コードをトークンと交換します。
- * 戻りでなければ null、成功すれば 'connected'、失敗すれば理由を返します。
+ * 戻りでなければ null、成功すれば 'connected'、利用者が認可をやめた
+ * 場合は 'cancelled'、失敗すれば理由を返します。
  * コードやエラーは履歴に残らないよう、URLから取り除きます。
  */
 export async function handleDropboxAuthRedirect(): Promise<
-  { status: "connected" } | { status: "error"; message: string } | null
+  | { status: "connected" }
+  | { status: "cancelled" }
+  | { status: "error"; message: string }
+  | null
 > {
   const params = new URLSearchParams(window.location.search);
   const code = params.get("code");
@@ -293,7 +297,13 @@ export async function handleDropboxAuthRedirect(): Promise<
     // 検証子が読めなければ連携を確認できません
   }
   if (error !== null) {
-    return { status: "error", message: "Dropboxの連携がキャンセルされました。" };
+    // 利用者が認可画面でやめた場合は失敗ではなく、キャンセルとして
+    // 返します（UI側はエラー表示を出さず、選択を取り消します）。
+    if (error === "access_denied") return { status: "cancelled" };
+    return {
+      status: "error",
+      message: "Dropboxの連携に失敗しました。設定から接続し直してください。",
+    };
   }
   if (verifier === null) {
     return {

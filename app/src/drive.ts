@@ -61,6 +61,15 @@ export class CloudConflictError extends Error {
   }
 }
 
+// 利用者が認証を途中でやめたときに投げるエラーです。失敗ではないため、
+// UI側はエラー表示を出さず、接続を始める前の状態に戻します。
+export class CloudAuthCancelledError extends Error {
+  constructor(message = "認証がキャンセルされました。") {
+    super(message);
+    this.name = "CloudAuthCancelledError";
+  }
+}
+
 export const MASTER_FILE_NAME = "DictionaryMaster.tsv";
 
 // プロバイダの一覧は、モジュールの読み込み順に左右されないよう、
@@ -167,7 +176,10 @@ export function clearActiveProviderBaseline(): void {
  * 方式用。それ以外は null を返します）。
  */
 export async function handleCloudAuthRedirect(): Promise<
-  { status: "connected" } | { status: "error"; message: string } | null
+  | { status: "connected" }
+  | { status: "cancelled" }
+  | { status: "error"; message: string }
+  | null
 > {
   return handleDropboxAuthRedirect();
 }
