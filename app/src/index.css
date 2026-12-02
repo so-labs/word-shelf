@@ -909,6 +909,9 @@ textarea {
   width: 100%;
   max-width: 560px;
   max-height: 92vh;
+  /* モバイルブラウザでは vh がブラウザのバーを含んだ高さで計算され、
+     上が見切れることがあるため、実際に見える高さに追従する dvh を優先します */
+  max-height: 92dvh;
   overflow-y: auto;
   border-radius: 14px 14px 0 0;
   padding: 20px 20px 28px;
