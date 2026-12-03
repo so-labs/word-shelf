@@ -887,6 +887,8 @@ textarea {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  /* スクロールの連鎖で背景が動かないようにします */
+  overscroll-behavior: contain;
 }
 
 .modal-header {
@@ -927,6 +929,7 @@ textarea {
      上が見切れることがあるため、実際に見える高さに追従する dvh を優先します */
   max-height: 92dvh;
   overflow-y: auto;
+  overscroll-behavior: contain;
   border-radius: 14px 14px 0 0;
   padding: 20px 20px 28px;
 }

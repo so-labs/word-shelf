@@ -1522,6 +1522,27 @@ function PosNote({ pos, tooltip = false }: { pos: string; tooltip?: boolean }) {
   );
 }
 
+// モーダル表示中は背景のスクロールを止めます。モーダルが重なることが
+// あるため、開いている数を数えて、最後の1つが閉じたときに解除します。
+let modalScrollLockCount = 0;
+
+function lockBackgroundScroll(): () => void {
+  // body だけに指定します。html にも付けると、そちらがスクロールの
+  // 基準になって position: sticky のヘッダーが張り付かなくなるためです
+  // （body の指定はビューポートへ伝播するので、背景は止まったまま
+  // ヘッダーの張り付きが保たれます）。
+  if (modalScrollLockCount === 0) {
+    document.body.style.overflow = "hidden";
+  }
+  modalScrollLockCount += 1;
+  return () => {
+    modalScrollLockCount -= 1;
+    if (modalScrollLockCount === 0) {
+      document.body.style.overflow = "";
+    }
+  };
+}
+
 function Modal({
   title,
   onClose,
@@ -1538,6 +1559,10 @@ function Modal({
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
   }, [onClose]);
+
+  // 開いている間は背景をスクロールさせません（モーダル内のスクロールは
+  // そのまま効きます）。
+  useEffect(() => lockBackgroundScroll(), []);
 
   // 閉じるのは、押したのも離したのもモーダルの外側のときだけにします。
   // 中で押し始めて（入力欄の文字の選択など）外で離すと、クリックが
