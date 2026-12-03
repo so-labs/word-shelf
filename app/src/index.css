@@ -219,6 +219,20 @@ textarea {
   margin-right: 6px;
 }
 
+/* 背景色とロゴの色が被る場所では、ロゴ自体は変えず下に白いチップを敷きます。
+   色地のブランドボタン（クラウドに保存）は常時、ダークテーマでは地が
+   暗くなるため全てのロゴが対象です。チップ込みで 24px、ロゴの見た目は
+   18px のままです。 */
+.btn-brand .provider-logo,
+[data-theme="dark"] .provider-logo {
+  background: #ffffff;
+  border-radius: 6px;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  vertical-align: -7px;
+}
+
 .btn-brand {
   background: var(--brand);
   border-color: var(--brand);
