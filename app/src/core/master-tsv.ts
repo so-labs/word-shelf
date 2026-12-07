@@ -16,10 +16,28 @@ function unprotectCell(cell: string): string {
   return cell.startsWith("'=") ? cell.slice(1) : cell;
 }
 
-function assertCellIsWritable(cell: string, rowIndex: number): void {
+// セルに書けない文字（タブや改行）を取り除きます。入力や取り込みの
+// 入り口で使い、書き出し時のエラーになるデータを作らないためのものです。
+export function removeUnwritableChars(value: string): string {
+  return value.replace(/[\t\r\n]/g, "");
+}
+
+// 登録の全欄から、セルに書けない文字を取り除きます。
+export function removeEntryUnwritableChars(entry: DictionaryEntry): DictionaryEntry {
+  return {
+    primary: removeUnwritableChars(entry.primary),
+    secondary: removeUnwritableChars(entry.secondary),
+    reading: removeUnwritableChars(entry.reading),
+    word: removeUnwritableChars(entry.word),
+    pos: removeUnwritableChars(entry.pos),
+    comment: removeUnwritableChars(entry.comment),
+  };
+}
+
+function assertCellIsWritable(cell: string, entry: DictionaryEntry, column: string): void {
   if (cell.includes("\t") || cell.includes("\n") || cell.includes("\r")) {
     throw new Error(
-      `正本に書き出せない文字（タブまたは改行）が含まれています: ${rowIndex + 1}件目`,
+      `正本に書き出せない文字（タブまたは改行）が含まれています: 「${entry.word}（${entry.reading}）」の${column}欄`,
     );
   }
 }
@@ -52,7 +70,7 @@ export function parseMasterTsv(text: string): DictionaryEntry[] {
 // すべての行をLFで終端します（最終行にも改行を付けます）。
 export function serializeMasterTsv(entries: readonly DictionaryEntry[]): string {
   const lines: string[] = [MASTER_HEADER.join("\t")];
-  entries.forEach((entry, index) => {
+  entries.forEach((entry) => {
     const cells = [
       entry.primary,
       entry.secondary,
@@ -61,7 +79,9 @@ export function serializeMasterTsv(entries: readonly DictionaryEntry[]): string 
       entry.pos,
       entry.comment,
     ];
-    cells.forEach((cell) => assertCellIsWritable(cell, index));
+    cells.forEach((cell, cellIndex) =>
+      assertCellIsWritable(cell, entry, MASTER_HEADER[cellIndex] ?? ""),
+    );
     lines.push(cells.map(protectCell).join("\t"));
   });
   return lines.join("\n") + "\n";

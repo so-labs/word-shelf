@@ -1,4 +1,4 @@
-import { MASTER_HEADER, parseMasterTsv } from "./master-tsv";
+import { MASTER_HEADER, parseMasterTsv, removeEntryUnwritableChars } from "./master-tsv";
 import { MS_IME_CONVERSION, PARTS_OF_SPEECH, fromMsImePos, isPartOfSpeech } from "./pos";
 import type { DictionaryEntry } from "./types";
 import { extractZipEntry } from "./zip";
@@ -205,7 +205,10 @@ const IMPORT_FORMATS: ImportFormat[] = [
 export function parseDictionaryText(text: string, fileName: string): ImportResult {
   for (const format of IMPORT_FORMATS) {
     if (format.detect(text, fileName)) {
-      return { formatLabel: format.label, note: format.note, entries: format.parse(text) };
+      // 取り込んだ登録にタブや改行が紛れていたら、ここで取り除きます
+      // （正本のセルには書けない文字のため）。
+      const entries = format.parse(text).map(removeEntryUnwritableChars);
+      return { formatLabel: format.label, note: format.note, entries };
     }
   }
   throw new Error("対応する辞書形式が分かりませんでした");

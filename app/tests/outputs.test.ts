@@ -37,9 +37,9 @@ describe("Google日本語入力／Gboard用出力", () => {
     assert.equal(
       serializeGoogleIme(entries),
       "よみ1\t単語1\t名詞\tコメント1\n" +
-        "よみ2\t単語2\t組織\t\n" +
-        "よみ3\t単語3\tサジェストのみ\t\n" +
-        "よみ4\t単語4\t地名\t地名の注記\n",
+      "よみ2\t単語2\t組織\t\n" +
+      "よみ3\t単語3\tサジェストのみ\t\n" +
+      "よみ4\t単語4\t地名\t地名の注記\n",
     );
   });
 });
@@ -58,8 +58,8 @@ describe("Microsoft IME用出力", () => {
     assert.equal(
       decodeUtf16LeWithBom(result.bytes),
       "よみ1\t単語1\t名詞\tコメント1\r\n" +
-        "よみ2\t単語2\t固有名詞\r\n" +
-        "よみ4\t単語4\t地名その他\t地名の注記\r\n",
+      "よみ2\t単語2\t固有名詞\r\n" +
+      "よみ4\t単語4\t地名その他\t地名の注記\r\n",
     );
   });
 
@@ -68,5 +68,7 @@ describe("Microsoft IME用出力", () => {
       { primary: "", secondary: "", reading: "x", word: "y", pos: "不明な品詞", comment: "" },
     ];
     assert.throws(() => serializeMicrosoftIme(bad), /品詞にない/);
+    // エラーには、直すべき登録が分かる情報を含めます
+    assert.throws(() => serializeMicrosoftIme(bad), /「y（x）」/);
   });
 });

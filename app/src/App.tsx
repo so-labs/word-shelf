@@ -1,7 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { serializeGoogleIme } from "./core/google-ime";
 import { parseDictionaryFile } from "./core/import";
-import { parseMasterTsv, serializeMasterTsv } from "./core/master-tsv";
+import {
+  parseMasterTsv,
+  removeEntryUnwritableChars,
+  removeUnwritableChars,
+  serializeMasterTsv,
+} from "./core/master-tsv";
 import { serializeMicrosoftIme } from "./core/microsoft-ime";
 import { PARTS_OF_SPEECH, toMsImeConversion } from "./core/pos";
 import type { DictionaryEntry } from "./core/types";
@@ -1609,7 +1614,11 @@ function EntryForm({
   onSave: (entry: DictionaryEntry) => void;
   onClose: () => void;
 }) {
-  const [fields, setFields] = useState<DictionaryEntry>(form.initial);
+  // 初期値にタブや改行が残っていたら、開いた時点で取り除きます
+  // （対応前のデータが残っている場合の安全策です）。
+  const [fields, setFields] = useState<DictionaryEntry>(() =>
+    removeEntryUnwritableChars(form.initial),
+  );
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState(false);
   // AIコメント提案の開閉、コピー完了の表示、送る前の注意喚起の状態です。
@@ -1675,8 +1684,10 @@ function EntryForm({
       </div>
     );
 
+  // 正本のセルに書けないタブや改行は、入力の時点で取り除きます
+  // （入力欄に改行が入らないようにするためで、注意は出しません）。
   const set = (key: keyof DictionaryEntry, value: string) => {
-    setFields((prev) => ({ ...prev, [key]: value }));
+    setFields((prev) => ({ ...prev, [key]: removeUnwritableChars(value) }));
     setNotice(false);
   };
 
@@ -2043,9 +2054,48 @@ function ExportModal({
   // 出しません）。
   const activeProvider = activeCloudProvider();
 
-  const masterText = useMemo(() => serializeMasterTsv(entries), [entries]);
-  const googleText = useMemo(() => serializeGoogleIme(entries), [entries]);
-  const msResult = useMemo(() => serializeMicrosoftIme(entries), [entries]);
+  // 書き出しは、データに正本へ書けない文字（タブや改行）などがあると
+  // エラーになります。ここで捕捉せずに描画へ進むと画面全体が落ちて
+  // 真っ白になってしまうため、エラー時は内容だけを知らせる表示に
+  // 切り替えます。
+  const serialized = useMemo(():
+    | {
+      ok: true;
+      masterText: string;
+      googleText: string;
+      msResult: ReturnType<typeof serializeMicrosoftIme>;
+    }
+    | { ok: false; error: string } => {
+    try {
+      return {
+        ok: true,
+        masterText: serializeMasterTsv(entries),
+        googleText: serializeGoogleIme(entries),
+        msResult: serializeMicrosoftIme(entries),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : "出力データを作成できませんでした",
+      };
+    }
+  }, [entries]);
+
+  if (!serialized.ok) {
+    return (
+      <Modal title="出力" onClose={onClose}>
+        <div className="error-banner">
+          {serialized.error}。該当の登録を直してから、もう一度開いてください。
+        </div>
+        <div className="modal-actions export-actions">
+          <button className="btn" onClick={onClose}>
+            閉じる
+          </button>
+        </div>
+      </Modal>
+    );
+  }
+  const { masterText, googleText, msResult } = serialized;
 
   // 正本は保存忘れを防ぐため常時含みます。まとめてダウンロードでは
   // 正本を最初に落とし、続けてチェックしたIME用ファイルを落とします。

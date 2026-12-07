@@ -27,11 +27,11 @@ export function serializeMicrosoftIme(entries: readonly DictionaryEntry[]): Micr
   let excludedCount = 0;
   const excludedByPos: Record<string, number> = {};
 
-  entries.forEach((entry, index) => {
+  entries.forEach((entry) => {
     const conversion = toMsImeConversion(entry.pos);
     if (conversion === undefined) {
       throw new Error(
-        `正本の品詞にない値が使われています: ${JSON.stringify(entry.pos)}（${index + 1}件目）`,
+        `正本の品詞にない値が使われています: ${JSON.stringify(entry.pos)}（「${entry.word}（${entry.reading}）」）`,
       );
     }
     if (conversion.kind === "excluded") {

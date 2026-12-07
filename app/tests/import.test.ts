@@ -71,6 +71,15 @@ describe("parseDictionaryText: 正本", () => {
       { primary: "IT", secondary: "AI", reading: "えーあい", word: "AI", pos: "名詞", comment: "人工知能" },
     ]);
   });
+
+  it("セルに紛れた改行コードは取り除いて取り込む", () => {
+    const text =
+      "Primary\tSecondary\t読み\t単語\t品詞\tコメント\n" +
+      "IT\tAI\tえーあい\tAI\t名詞\t人工\r知能\n";
+    const result = parseDictionaryText(text, "DictionaryMaster.tsv");
+    assert.equal(result.entries.length, 1);
+    assert.equal(result.entries[0]?.comment, "人工知能");
+  });
 });
 
 describe("parseDictionaryText: Google日本語入力", () => {

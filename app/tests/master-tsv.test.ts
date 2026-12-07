@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MASTER_HEADER, parseMasterTsv, serializeMasterTsv } from "../src/core/master-tsv";
+import {
+  MASTER_HEADER,
+  parseMasterTsv,
+  removeEntryUnwritableChars,
+  removeUnwritableChars,
+  serializeMasterTsv,
+} from "../src/core/master-tsv";
 import type { DictionaryEntry } from "../src/core/types";
 
 const header = MASTER_HEADER.join("\t");
@@ -53,11 +59,26 @@ describe("正本TSVの読み書き", () => {
     const entry: DictionaryEntry = {
       primary: "a\tb",
       secondary: "",
-      reading: "",
-      word: "",
+      reading: "よみ",
+      word: "単語",
       pos: "名詞",
       comment: "",
     };
     assert.throws(() => serializeMasterTsv([entry]), /タブまたは改行/);
+    // エラーには、直すべき登録と欄が分かる情報を含めます
+    assert.throws(() => serializeMasterTsv([entry]), /「単語（よみ）」のPrimary欄/);
+  });
+
+  it("書けない文字は取り除ける", () => {
+    assert.equal(removeUnwritableChars("a\tb\rc\nd"), "abcd");
+    const cleaned = removeEntryUnwritableChars({
+      primary: "",
+      secondary: "",
+      reading: "よみ",
+      word: "単語",
+      pos: "名詞",
+      comment: "1行目\n2行目\n",
+    });
+    assert.equal(cleaned.comment, "1行目2行目");
   });
 });
