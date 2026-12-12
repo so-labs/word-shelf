@@ -42,6 +42,7 @@ import {
   selectAiExamples,
 } from "./core/ai-prompt";
 import { findSimilarEntries } from "./core/similar";
+import { compareEntries, sortEntries } from "./core/sort";
 import { buildOffsets, findVisibleRange } from "./core/virtual";
 import { loadSharedFile } from "./core/shared-file";
 import {
@@ -50,15 +51,6 @@ import {
   unsavedContentKeys,
 } from "./core/unsaved";
 import { clearWorkCopy, loadWorkCopy, saveWorkCopy, type WorkCopy } from "./core/work-copy";
-
-// 既定の並び順: 分類（Primary→Secondary）→読み順
-function compareEntries(a: DictionaryEntry, b: DictionaryEntry): number {
-  return (
-    a.primary.localeCompare(b.primary, "ja") ||
-    a.secondary.localeCompare(b.secondary, "ja") ||
-    a.reading.localeCompare(b.reading, "ja")
-  );
-}
 
 // 検索の一致場所による優先順位です。単語・読みの一致を先に、
 // 分類の一致、コメントのみの一致の順に並べます。
@@ -2067,11 +2059,15 @@ function ExportModal({
     }
     | { ok: false; error: string } => {
     try {
+      // 出力ファイルは、画面の並びと同じ分類（Primary→Secondary）→
+      // 読み順にそろえます。新規登録が末尾に溜まったままにならず、
+      // ファイル側でも分類ごとにまとまって読めるようにするためです。
+      const sorted = sortEntries(entries);
       return {
         ok: true,
-        masterText: serializeMasterTsv(entries),
-        googleText: serializeGoogleIme(entries),
-        msResult: serializeMicrosoftIme(entries),
+        masterText: serializeMasterTsv(sorted),
+        googleText: serializeGoogleIme(sorted),
+        msResult: serializeMicrosoftIme(sorted),
       };
     } catch (error) {
       return {
