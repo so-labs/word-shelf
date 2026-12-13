@@ -5,7 +5,7 @@
 // 正本（Single Source of Truth）です。設定画面のバージョン表記は、
 // この値から動的に抽出して表示します。ファイル追加やロジック変更など、
 // アプリの更新を配るときは、必ずこの文字列を更新してください。
-const CACHE_NAME = "word-shelf-2026.12-r6";
+const CACHE_NAME = "word-shelf-2026.12-r7";
 
 // 共有メニュー（Web Share Target）で受け取ったファイルの一時置き場です。
 // 名前は src/core/shared-file.ts の SHARE_CACHE_NAME と揃えてください。
@@ -65,16 +65,50 @@ self.addEventListener("fetch", (event) => {
   }
   if (request.method !== "GET") return;
   if (url.origin !== self.location.origin) return;
-  event.respondWith(
-    caches.open(CACHE_NAME).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      const network = fetch(request)
-        .then((response) => {
-          if (response.ok) cache.put(request, response.clone());
+  // sw.js 自身は横取りしません（バージョン表示と更新検知を常に最新にするため）。
+  if (url.pathname.endsWith("/sw.js")) return;
+
+  if (request.mode === "navigate") {
+    // ページ遷移はネットワーク優先にします。キャッシュした古い index.html が
+    // デプロイで削除済みの旧アセット（ハッシュ付きJS/CSS）を読みに行くと、
+    // 404 になって画面が真っ白になるためです。HTTPキャッシュの古い
+    // index.html を掴まないよう、再検証付きで取得します。
+    // オフラインのときだけ、キャッシュした index.html を返します。
+    event.respondWith(
+      (async () => {
+        const cache = await caches.open(CACHE_NAME);
+        const indexKey = new URL("./", self.registration.scope).href;
+        try {
+          const response = await fetch(request.url, { cache: "no-cache" });
+          if (response.ok) {
+            event.waitUntil(cache.put(indexKey, response.clone()));
+          }
           return response;
-        })
-        .catch(() => cached);
-      return cached || network;
-    }),
+        } catch (error) {
+          const cached =
+            (await cache.match(indexKey, { ignoreSearch: true })) ||
+            (await cache.match(request, { ignoreSearch: true }));
+          if (cached) return cached;
+          throw error;
+        }
+      })(),
+    );
+    return;
+  }
+
+  // 静的ファイルはキャッシュ優先にします。JS/CSS はハッシュ付きファイル名で
+  // 中身が変わらないため、新しい index.html が指すファイルはキャッシュに無く、
+  // 自動的にネットワークへ取りに行きます。
+  event.respondWith(
+    (async () => {
+      const cache = await caches.open(CACHE_NAME);
+      const cached = await cache.match(request, { ignoreSearch: true });
+      if (cached) return cached;
+      const response = await fetch(request);
+      if (response.ok) {
+        event.waitUntil(cache.put(request, response.clone()));
+      }
+      return response;
+    })(),
   );
 });
