@@ -5,7 +5,7 @@
 // 正本（Single Source of Truth）です。設定画面のバージョン表記は、
 // この値から動的に抽出して表示します。ファイル追加やロジック変更など、
 // アプリの更新を配るときは、必ずこの文字列を更新してください。
-const CACHE_NAME = "word-shelf-2026.12-r7";
+const CACHE_NAME = "word-shelf-2026.12-r8";
 
 // 共有メニュー（Web Share Target）で受け取ったファイルの一時置き場です。
 // 名前は src/core/shared-file.ts の SHARE_CACHE_NAME と揃えてください。
@@ -76,19 +76,29 @@ self.addEventListener("fetch", (event) => {
     // オフラインのときだけ、キャッシュした index.html を返します。
     event.respondWith(
       (async () => {
-        const cache = await caches.open(CACHE_NAME);
         const indexKey = new URL("./", self.registration.scope).href;
         try {
           const response = await fetch(request.url, { cache: "no-cache" });
           if (response.ok) {
-            event.waitUntil(cache.put(indexKey, response.clone()));
+            // キャッシュへの保存はベストエフォートです。失敗しても表示は妨げません。
+            event.waitUntil(
+              caches
+                .open(CACHE_NAME)
+                .then((cache) => cache.put(indexKey, response.clone()))
+                .catch(() => { }),
+            );
           }
           return response;
         } catch (error) {
-          const cached =
-            (await cache.match(indexKey, { ignoreSearch: true })) ||
-            (await cache.match(request, { ignoreSearch: true }));
-          if (cached) return cached;
+          try {
+            const cache = await caches.open(CACHE_NAME);
+            const cached =
+              (await cache.match(indexKey, { ignoreSearch: true })) ||
+              (await cache.match(request, { ignoreSearch: true }));
+            if (cached) return cached;
+          } catch {
+            // キャッシュが使えない環境では、そのままネットワークのエラーを返します。
+          }
           throw error;
         }
       })(),
@@ -101,12 +111,19 @@ self.addEventListener("fetch", (event) => {
   // 自動的にネットワークへ取りに行きます。
   event.respondWith(
     (async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const cached = await cache.match(request, { ignoreSearch: true });
-      if (cached) return cached;
+      // キャッシュが使えない環境（プライベートウィンドウ等）でも、
+      // ネットワーク取得で表示できるよう、キャッシュ操作の失敗は握りつぶします。
+      let cache = null;
+      try {
+        cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match(request, { ignoreSearch: true });
+        if (cached) return cached;
+      } catch {
+        cache = null;
+      }
       const response = await fetch(request);
-      if (response.ok) {
-        event.waitUntil(cache.put(request, response.clone()));
+      if (response.ok && cache) {
+        event.waitUntil(cache.put(request, response.clone()).catch(() => { }));
       }
       return response;
     })(),
